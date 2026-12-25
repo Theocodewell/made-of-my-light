@@ -1,0 +1,31 @@
+# Made of my light
+
+The world exists only where you look. The person in front of you is made of your own light. Walk through them and their layer becomes yours.
+
+![Six layers: forest, city, desert, sea, room, floating islands](preview.png)
+
+## The idea
+
+Everyone lives in their own reality, made of expectations, feelings and experience. Other people are real too, each in a layer of their own that passes right through yours. What you meet here is only their image, built from your light.
+
+- **Gaze.** Particles gather into a world where you look and fall apart where you don't.
+- **Feelings.** Calm, joy, anxiety and sadness turn the same place into a different reality.
+- **Experience.** Where you have looked longer, the world is denser and stays gathered. Where you have never looked, there is fog.
+- **Endless layers.** Walk through the figure and someone else's layer becomes your own. The next one is always a new world.
+
+## Run
+
+Open `index.html` in a browser. One file, no build, no dependencies, works offline. Needs WebGL.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Mouse | Direct the gaze |
+| Drag, or two fingers on a trackpad | Turn the space |
+| → or ↑ (hold) | Walk on into the next layer |
+| ← or ↓ | Step back within the current layer |
+| calm, joy, anxiety, sadness | Change the feeling |
+| Close eyes | Dissolve the world |
+
+With reduced motion turned on in the system, the scene stays still and changes only when you act.
