@@ -176,27 +176,29 @@ function unseen(L,cam,f,dt){L.objs.forEach((o,i)=>{const j=(i+1)*4,x=o.x+L.X[j]-
   else if(o.seen>.4&&(es<.04||c<-.1)){o.seen=0;shuffle(L,i,true)}})}
 
 // ---------- Visitors: a black hole, someone else's gaze, a whale. Rare, at most one in a layer. ----------
-const LAST={hole:17,gaze:14,whale:27},TURN=['hole','gaze','whale'];
+const LAST={gaze:14,whale:27},TURN=['hole','gaze','whale'];
 let ev=null,wait=9,evLeg=-1,evN=0;
-function visit(kind,cam,Y){ev={kind,t:0,Y,side:Math.random()<.5?-1:1,cx:cam[0],cz:cam[2],hit:new Set(),seed:Math.random()*9};evLeg=leg}
+// The hole circles the viewer at one distance, slowly, so it never shrinks: from beyond one edge of the screen to beyond the other.
+function visit(kind,cam,Y){const edge=Math.atan(W/H/(W>H?1.35:1.1))+.52;ev={kind,t:0,span:kind==='hole'?edge:30,last:LAST[kind]||edge*2/.095,Y,side:Math.random()<.5?-1:1,cx:cam[0],cz:cam[2],hit:new Set(),seed:Math.random()*9};evLeg=leg}
 function pick(){const n=Math.random();if(mood===1&&n<.7)return'whale';if(mood===2&&n<.75)return'hole';if(mood===3&&n<.7)return'gaze';return TURN[evN++%3]}
 // Where a visitor is now: it crosses the view that was open when it came.
-function where(far,span,y0,y1){const p=ev.t/LAST[ev.kind],a=(p*2-1)*span*ev.side;return[ev.cx+Math.sin(ev.Y)*far+Math.cos(ev.Y)*a,y0+(y1-y0)*p,ev.cz-Math.cos(ev.Y)*far+Math.sin(ev.Y)*a]}
+function where(far,y0,y1){const p=ev.t/ev.last,a=(p*2-1)*ev.span*ev.side;return[ev.cx+Math.sin(ev.Y)*far+Math.cos(ev.Y)*a,y0+(y1-y0)*p,ev.cz-Math.cos(ev.Y)*far+Math.sin(ev.Y)*a]}
+function circle(far,y0,y1){const p=ev.t/ev.last,a=ev.Y+(p*2-1)*ev.span*ev.side;return[ev.cx+Math.sin(a)*far,y0+(y1-y0)*p,ev.cz-Math.cos(a)*far]}
 function visitors(dt,cam,Y){
   if(call){visit(call,cam,Y);call=null}
   if(!ev){if(!still&&es>.9&&ts<.35)wait-=dt;if(wait<=0&&evLeg!==leg)visit(pick(),cam,Y)}
-  else if((ev.t+=dt)>=LAST[ev.kind]){ev=null;wait=10+Math.random()*8}
-  const p=ev?ev.t/LAST[ev.kind]:0,S=ss(0,.16,p)*(1-ss(.84,1,p)),out={hole:[0,0,0,0],gaze:[0,0]};
+  else if((ev.t+=dt)>=ev.last){ev=null;wait=10+Math.random()*8}
+  const p=ev?ev.t/ev.last:0,S=ss(0,.16,p)*(1-ss(.84,1,p)),out={hole:[0,0,0,0],gaze:[0,0]};
   if(!ev)return out;
-  if(ev.kind==='hole'){const q=where(12,15,6.2,4.6);out.hole=[...q,S];
+  if(ev.kind==='hole'){const q=circle(12.5,5.9,5.2);out.hole=[...q,ss(0,.1,p)*(1-ss(.92,1,p))];
     cur.objs.forEach((o,i)=>{if(!ev.hit.has(o)&&S>.6&&Math.hypot(o.x-q[0],o.z-q[2])<6){ev.hit.add(o);shuffle(cur,i)}})}
   if(ev.kind==='gaze')out.gaze=[ev.Y+ev.side*(-1.5+p*3.9),1];
-  if(ev.kind==='whale')out.whale=[...where(16,30,6.4,7.4),S];
+  if(ev.kind==='whale')out.whale=[...where(16,6.4,7.4),S];
   return out}
 
 // ---------- Drawing ----------
 const vs=`attribute vec3 p0;attribute vec3 q;attribute vec3 ob;uniform vec4 X[56];uniform mat4 V;uniform vec4 P;uniform vec3 cam,gz,oe,og,tint,c0,c1;uniform vec4 F;uniform float w,T,RT,eyes,px,alpha,sat,wave;uniform sampler2D M;uniform vec4 BH;uniform vec3 GZ;uniform float ET;varying vec4 C;
-#define HR (1.75*BH.w)
+#define HR 1.75
 vec3 flow(vec3 a,float s){return vec3(sin(a.y*.7+T*.31+s*40.)+sin(a.z*.43-T*.23+s*17.),sin(a.z*.6+T*.27+s*29.)+sin(a.x*.5+T*.19+s*53.),sin(a.x*.65-T*.29+s*61.)+sin(a.y*.47+T*.21+s*11.));}
 void main(){float s=q.x,man=q.z<.3?1.:0.;
 vec4 x=X[int(ob.z+.5)];vec2 l=(p0.xz-ob.xy)*x.w;float cx=cos(x.z),sx=sin(x.z);
@@ -220,7 +222,7 @@ h.y+=F.z*run*run*min(2.6,.8+p.y*.5);
 h+=flow(p,s)*(.018+f*f*(.7+dist*.11));h.y+=f*f*(.5+s*2.4);
 float warp=0.;
 if(BH.w>0.){vec3 d=h-BH.xyz,n=normalize(vec3(.22,1.,.38));float R=HR,g=1.-smoothstep(R,10.5,length(d));g=g*g*BH.w*mix(1.,.3,man);warp=g;
-float ax=dot(d,n);vec3 pl=d-n*ax;float rl=max(length(pl),.001),an=g*5.+g*g*ET*.9;
+float ax=dot(d,n);vec3 pl=d-n*ax;float rl=max(length(pl),.001),an=g*5.+g*g*ET*.55;
 pl=pl/rl*cos(an)+cross(n,pl/rl)*sin(an);d=pl*max(R*1.2,rl*(1.-g*.72))+n*ax*(1.-g*.97);h=mix(h,BH.xyz+d,step(.0005,g));}
 vec4 v=V*vec4(h,1.);float z=-v.z;
 gl_Position=vec4(v.x*P.x,v.y*P.y,z*P.z+P.w,z);
@@ -229,7 +231,7 @@ float near=smoothstep(.5,2.2,z),fig=man>.5?clamp(81./(z*z),1.,3.2):1.;
 float dense=mix(1.,max(man,smoothstep(0.,.18,mem+.55-fract(s*5.1))),w);
 float a=fig*alpha*near*(.26+.74*k*k)*dense*(1.+mem*w*.35)*(1.-run*abs(F.z)*.9)*mix(1.,.45,smoothstep(12.,42.,z));
 a*=1.+warp*1.3;
-if(BH.w>0.){vec3 to=h-cam,hb=BH.xyz-cam;float L=length(to),al=dot(hb,to)/L;if(al>0.&&al<L)a*=smoothstep(HR*.97,HR*1.05,length(hb-to/L*al));}
+if(BH.w>0.){vec3 to=h-cam,hb=BH.xyz-cam;float L=length(to),al=dot(hb,to)/L;if(al>0.&&al<L)a*=mix(1.,smoothstep(HR*.97,HR*1.05,length(hb-to/L*al)),BH.w);}
 a*=mix(1.,mix(.12,2.4,1.-w),beam);
 vec3 col=mix(mix(c1,c0,k),vec3(1.,.95,.88),warp*.55);float g=dot(col,vec3(.3,.59,.11));
 C=vec4(max(mix(vec3(g),col,sat),0.)*tint*q.z*(.75+.5*s),a);}`;
@@ -242,7 +244,7 @@ const lp=gl.getAttribLocation(pr,'p0'),lo=gl.getAttribLocation(pr,'ob'),lq=gl.ge
 // A second small program draws what the visitors are made of.
 const vs2=`attribute vec3 p;attribute vec3 q;uniform mat4 V;uniform vec4 P,O;uniform vec3 cam,gz,ri,up,c0;uniform float kind,ET,px,eyes,yaw;varying vec4 C;
 void main(){vec3 h;float b=1.;vec3 c=c0;
-if(kind<.5){float R=1.75*O.w;vec3 n=normalize(vec3(.22,1.,.38)),u=normalize(cross(n,vec3(0.,0.,1.))),v=cross(n,u);
+if(kind<.5){float R=1.75;vec3 n=normalize(vec3(.22,1.,.38)),u=normalize(cross(n,vec3(0.,0.,1.))),v=cross(n,u);
 if(p.x<0.){h=O.xyz+(ri*cos(p.y)+up*sin(p.y))*R*(1.06+p.z*.05);c=vec3(1.,.96,.9);b=.8;}
 else{float a=p.y+ET*2.6*pow(p.x,-1.5);h=O.xyz+(u*cos(a)+v*sin(a))*R*p.x+n*p.z*R;c=mix(vec3(1.,.95,.88),c0,smoothstep(1.2,2.6,p.x));b=.75*(1.-smoothstep(2.,3.4,p.x));}
 vec3 to=h-cam,hb=O.xyz-cam;float L=length(to),al=dot(hb,to)/L;if(p.x>0.&&al<L)b*=smoothstep(.97*R,1.05*R,length(hb-to/L*al));b*=O.w;}
