@@ -141,9 +141,10 @@ const NAMES=Object.keys(KINDS),HUES={forest:[33,8],city:[198,218],sea:[168,205],
 const FIRST=['forest','city','crowd','desert','sea','room','islands'];
 function order(c){if(!c)return FIRST;const R=rng(c+100),a=NAMES.slice();for(let i=6;i>0;i--){const j=Math.floor(R()*(i+1));[a[i],a[j]]=[a[j],a[i]]}
   const p=order(c-1)[6];if(a[0]===p)[a[0],a[3]]=[a[3],a[0]];return a}
-// Calm takes the worlds in their order. Any other feeling builds the next one out of itself.
+// Calm takes the worlds in their order. Any other feeling builds the next one out of itself. Anxiety always leads into the crowd.
 const POOL=[null,['sea','islands','forest'],['city','crowd','room'],['desert','room']],been={};
 function choose(n,prev){const P=POOL[mood];if(!P){const o=order(Math.floor(n/7)),i=n%7;return o[i]!==prev?o[i]:o[(i+1)%7]}
+  if(mood===2&&prev!=='crowd')return'crowd';
   return P.filter(k=>k!==prev).sort((a,b)=>(been[a]||0)-(been[b]||0))[0]}
 const start=(n,prev)=>({it:build(n,choose(n,prev),mood===2),out:0});
 function hsl(h,s,l){const f=n=>{const k=(n+(h%360+360)/30)%12;return l-s*Math.min(l,1-l)*Math.max(-1,Math.min(k-3,9-k,1))};return[f(0),f(8),f(4)]}
@@ -163,18 +164,39 @@ function* build(n,kind,tight){
   gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);
   gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   const c0=hsl(h[0],1,.74),X=new Float32Array(MAX*4);for(let i=0;i<MAX;i++)X[i*4+3]=1;
-  return{n,kind,buf,tex,count:d.length/9,objs:g.objs,X,eye:odd?B:A,mem:new Float32Array(MW*MH),pix:new Uint8Array(MW*MH),dirty:true,age:0,wave:kind==='sea'?1:0,c0,c1:hsl(h[1],.55,.45),css:'rgb('+c0.map(v=>Math.round(v*255))+')'}}
+  return{n,kind,buf,tex,count:d.length/9,objs:g.objs,X,G:X.slice(),eye:odd?B:A,mem:new Float32Array(MW*MH),pix:new Uint8Array(MW*MH),dirty:true,age:0,wave:kind==='sea'?1:0,c0,c1:hsl(h[1],.55,.45),css:'rgb('+c0.map(v=>Math.round(v*255))+')'}}
 const finish=it=>{let r;do r=it.next();while(!r.done);return r.value};
 const drop=L=>{if(L){gl.deleteBuffer(L.buf);gl.deleteTexture(L.tex)}};
 
 // ---------- What is not looked at has no fixed shape: it comes back different. ----------
+function shuffle(L,i,now){const o=L.objs[i],j=(i+1)*4;for(let k=0;k<12;k++){const a=Math.random()*TAU,m=o.move*(.45+.55*Math.random()),dx=Math.cos(a)*m,dz=Math.sin(a)*m;
+  if(toPath(o.x+dx,o.z+dz)<o.clear)continue;L.G.set([dx,dz,(Math.random()*2-1)*o.turn,1+(Math.random()*2-1)*o.grow],j);if(now)L.X.set(L.G.subarray(j,j+4),j);return}}
 function unseen(L,cam,f,dt){L.objs.forEach((o,i)=>{const j=(i+1)*4,x=o.x+L.X[j]-cam[0],z=o.z+L.X[j+1]-cam[2],q=Math.hypot(x,z)||1,c=(x*f[0]+z*f[2])/q/(Math.hypot(f[0],f[2])||1);
   if(es>.5&&c>.7)o.seen+=dt;
-  else if(o.seen>.4&&(es<.04||c<-.1)){o.seen=0;for(let k=0;k<12;k++){const a=Math.random()*TAU,m=o.move*(.45+.55*Math.random()),dx=Math.cos(a)*m,dz=Math.sin(a)*m;
-    if(toPath(o.x+dx,o.z+dz)<o.clear)continue;L.X[j]=dx;L.X[j+1]=dz;L.X[j+2]=(Math.random()*2-1)*o.turn;L.X[j+3]=1+(Math.random()*2-1)*o.grow;break}}})}
+  else if(o.seen>.4&&(es<.04||c<-.1)){o.seen=0;shuffle(L,i,true)}})}
+
+// ---------- Visitors: a black hole, someone else's gaze, a whale. Rare, at most one in a layer. ----------
+const LAST={hole:17,gaze:14,whale:27},TURN=['hole','gaze','whale'];
+let ev=null,wait=9,evLeg=-1,evN=0;
+function visit(kind,cam,Y){ev={kind,t:0,Y,side:Math.random()<.5?-1:1,cx:cam[0],cz:cam[2],hit:new Set(),seed:Math.random()*9};evLeg=leg}
+function pick(){const n=Math.random();if(mood===1&&n<.7)return'whale';if(mood===2&&n<.75)return'hole';if(mood===3&&n<.7)return'gaze';return TURN[evN++%3]}
+// Where a visitor is now: it crosses the view that was open when it came.
+function where(far,span,y0,y1){const p=ev.t/LAST[ev.kind],a=(p*2-1)*span*ev.side;return[ev.cx+Math.sin(ev.Y)*far+Math.cos(ev.Y)*a,y0+(y1-y0)*p,ev.cz-Math.cos(ev.Y)*far+Math.sin(ev.Y)*a]}
+function visitors(dt,cam,Y){
+  if(call){visit(call,cam,Y);call=null}
+  if(!ev){if(!still&&es>.9&&ts<.35)wait-=dt;if(wait<=0&&evLeg!==leg)visit(pick(),cam,Y)}
+  else if((ev.t+=dt)>=LAST[ev.kind]){ev=null;wait=10+Math.random()*8}
+  const p=ev?ev.t/LAST[ev.kind]:0,S=ss(0,.16,p)*(1-ss(.84,1,p)),out={hole:[0,0,0,0],gaze:[0,0]};
+  if(!ev)return out;
+  if(ev.kind==='hole'){const q=where(12,15,6.2,4.6);out.hole=[...q,S];
+    cur.objs.forEach((o,i)=>{if(!ev.hit.has(o)&&S>.6&&Math.hypot(o.x-q[0],o.z-q[2])<6){ev.hit.add(o);shuffle(cur,i)}})}
+  if(ev.kind==='gaze')out.gaze=[ev.Y+ev.side*(-1.5+p*3.9),1];
+  if(ev.kind==='whale')out.whale=[...where(16,30,6.4,7.4),S];
+  return out}
 
 // ---------- Drawing ----------
-const vs=`attribute vec3 p0;attribute vec3 q;attribute vec3 ob;uniform vec4 X[56];uniform mat4 V;uniform vec4 P;uniform vec3 cam,gz,oe,og,tint,c0,c1;uniform vec4 F;uniform float w,T,RT,eyes,px,alpha,sat,wave;uniform sampler2D M;varying vec4 C;
+const vs=`attribute vec3 p0;attribute vec3 q;attribute vec3 ob;uniform vec4 X[56];uniform mat4 V;uniform vec4 P;uniform vec3 cam,gz,oe,og,tint,c0,c1;uniform vec4 F;uniform float w,T,RT,eyes,px,alpha,sat,wave;uniform sampler2D M;uniform vec4 BH;uniform vec3 GZ;uniform float ET;varying vec4 C;
+#define HR (1.75*BH.w)
 vec3 flow(vec3 a,float s){return vec3(sin(a.y*.7+T*.31+s*40.)+sin(a.z*.43-T*.23+s*17.),sin(a.z*.6+T*.27+s*29.)+sin(a.x*.5+T*.19+s*53.),sin(a.x*.65-T*.29+s*61.)+sin(a.y*.47+T*.21+s*11.));}
 void main(){float s=q.x,man=q.z<.3?1.:0.;
 vec4 x=X[int(ob.z+.5)];vec2 l=(p0.xz-ob.xy)*x.w;float cx=cos(x.z),sx=sin(x.z);
@@ -185,7 +207,9 @@ float m=smoothstep(.70+F.w,.93+F.w*.4,dot(normalize(p-cam),gz)+(s-.5)*.05)*mix(.
 m=max(m,mem*.78)*eyes;
 float o=smoothstep(.72,.95,dot(e,og)+(s-.5)*.05);
 float dist=length(p-cam);
-float k=mix(o,m,w)*mix(1.,smoothstep(.7,2.8,length(p.xz-cam.xz)),man),f=1.-k;
+float k=mix(o,m,w)*mix(1.,smoothstep(.7,2.8,length(p.xz-cam.xz)),man);
+float beam=0.;if(GZ.y>0.){float lag=(mod(GZ.x-atan(p.x-cam.x,cam.z-p.z)+3.1415927,6.2831853)-3.1415927)*GZ.z;beam=smoothstep(-.1,.04,lag)*(1.-smoothstep(.38,.95,lag))*eyes;}
+k=mix(k,1.-w,beam);float f=1.-k;
 vec3 h=p;
 h.y+=wave*(1.-man)*(1.-smoothstep(.3,.7,p.y))*(.16*sin(p.x*.8+T*.9)+.13*sin(p.z*.65-T*.7+p.x*.3)+.05*sin(p.x*2.3+p.z*1.9+T*1.6));
 h.y*=1.+F.y*mix(1.,.35,man);
@@ -194,26 +218,59 @@ h+=F.x*.035*vec3(sin(RT*31.+s*911.),sin(RT*37.+s*577.),sin(RT*29.+s*733.));
 float loose=step(.62,fract(s*13.7)),run=fract(s*7.3+T*.11)*loose;
 h.y+=F.z*run*run*min(2.6,.8+p.y*.5);
 h+=flow(p,s)*(.018+f*f*(.7+dist*.11));h.y+=f*f*(.5+s*2.4);
+float warp=0.;
+if(BH.w>0.){vec3 d=h-BH.xyz,n=normalize(vec3(.22,1.,.38));float R=HR,g=1.-smoothstep(R,10.5,length(d));g=g*g*BH.w*mix(1.,.3,man);warp=g;
+float ax=dot(d,n);vec3 pl=d-n*ax;float rl=max(length(pl),.001),an=g*5.+g*g*ET*.9;
+pl=pl/rl*cos(an)+cross(n,pl/rl)*sin(an);d=pl*max(R*1.2,rl*(1.-g*.72))+n*ax*(1.-g*.97);h=mix(h,BH.xyz+d,step(.0005,g));}
 vec4 v=V*vec4(h,1.);float z=-v.z;
 gl_Position=vec4(v.x*P.x,v.y*P.y,z*P.z+P.w,z);
 gl_PointSize=clamp(px*q.y*(1.+f*.7+mem*w*.25)/max(z,.1),1.,px*.09);
 float near=smoothstep(.5,2.2,z),fig=man>.5?clamp(81./(z*z),1.,3.2):1.;
 float dense=mix(1.,max(man,smoothstep(0.,.18,mem+.55-fract(s*5.1))),w);
 float a=fig*alpha*near*(.26+.74*k*k)*dense*(1.+mem*w*.35)*(1.-run*abs(F.z)*.9)*mix(1.,.45,smoothstep(12.,42.,z));
-vec3 col=mix(c1,c0,k);float g=dot(col,vec3(.3,.59,.11));
+a*=1.+warp*1.3;
+if(BH.w>0.){vec3 to=h-cam,hb=BH.xyz-cam;float L=length(to),al=dot(hb,to)/L;if(al>0.&&al<L)a*=smoothstep(HR*.97,HR*1.05,length(hb-to/L*al));}
+a*=mix(1.,mix(.12,2.4,1.-w),beam);
+vec3 col=mix(mix(c1,c0,k),vec3(1.,.95,.88),warp*.55);float g=dot(col,vec3(.3,.59,.11));
 C=vec4(max(mix(vec3(g),col,sat),0.)*tint*q.z*(.75+.5*s),a);}`;
 const fs=`precision mediump float;varying vec4 C;void main(){float d=length(gl_PointCoord-.5)*2.;float a=smoothstep(1.,.15,d)*C.a;gl_FragColor=vec4(C.rgb*a,1.);}`;
 const pr=gl.createProgram();
 for(const[t,s]of[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(h));gl.attachShader(pr,h)}
 gl.linkProgram(pr);gl.useProgram(pr);
-const U={};for(const n of['V','P','cam','gz','oe','og','tint','c0','c1','F','w','T','RT','X','eyes','px','alpha','sat','wave'])U[n]=gl.getUniformLocation(pr,n);
+const U={};for(const n of['V','P','cam','gz','oe','og','tint','c0','c1','F','w','T','RT','X','BH','GZ','ET','eyes','px','alpha','sat','wave'])U[n]=gl.getUniformLocation(pr,n);
 const lp=gl.getAttribLocation(pr,'p0'),lo=gl.getAttribLocation(pr,'ob'),lq=gl.getAttribLocation(pr,'q');gl.enableVertexAttribArray(lp);gl.enableVertexAttribArray(lq);gl.enableVertexAttribArray(lo);
+// A second small program draws what the visitors are made of.
+const vs2=`attribute vec3 p;attribute vec3 q;uniform mat4 V;uniform vec4 P,O;uniform vec3 cam,gz,ri,up,c0;uniform float kind,ET,px,eyes,yaw;varying vec4 C;
+void main(){vec3 h;float b=1.;vec3 c=c0;
+if(kind<.5){float R=1.75*O.w;vec3 n=normalize(vec3(.22,1.,.38)),u=normalize(cross(n,vec3(0.,0.,1.))),v=cross(n,u);
+if(p.x<0.){h=O.xyz+(ri*cos(p.y)+up*sin(p.y))*R*(1.06+p.z*.05);c=vec3(1.,.96,.9);b=.8;}
+else{float a=p.y+ET*2.6*pow(p.x,-1.5);h=O.xyz+(u*cos(a)+v*sin(a))*R*p.x+n*p.z*R;c=mix(vec3(1.,.95,.88),c0,smoothstep(1.2,2.6,p.x));b=.75*(1.-smoothstep(2.,3.4,p.x));}
+vec3 to=h-cam,hb=O.xyz-cam;float L=length(to),al=dot(hb,to)/L;if(p.x>0.&&al<L)b*=smoothstep(.97*R,1.05*R,length(hb-to/L*al));b*=O.w;}
+else{vec3 m=p;float t=clamp((m.x+3.)/11.,0.,1.);m.y+=sin(m.x*.32-ET*1.15)*(.18+t*t*1.5);if(abs(p.z)>1.75&&p.x<3.)m.y+=sin(ET*.8)*(abs(p.z)-1.6)*.35;
+float cy=cos(yaw),sy=sin(yaw);h=O.xyz+vec3(m.x*cy-m.z*sy,m.y,m.x*sy+m.z*cy);
+float k=max(.5,smoothstep(.6,.95,dot(normalize(h-cam),gz)));h+=vec3(sin(q.x*91.+ET*.7),sin(q.x*57.+ET*.6),sin(q.x*73.-ET*.5))*(1.-k)*.55;b=O.w*(.35+.65*k)*(.6+.6*q.x);c=mix(c0,vec3(1.),.35);}
+vec4 e=V*vec4(h,1.);float z=-e.z;gl_Position=vec4(e.x*P.x,e.y*P.y,z*P.z+P.w,z);gl_PointSize=clamp(px*q.y/max(z,.1),1.,px*.09);
+C=vec4(c*q.z,b*eyes*smoothstep(.5,2.2,z));}`;
+const p2=gl.createProgram();for(const[t,c]of[[gl.VERTEX_SHADER,vs2],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,c);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(h));gl.attachShader(p2,h)}
+gl.bindAttribLocation(p2,0,'p');gl.bindAttribLocation(p2,1,'q');gl.linkProgram(p2);
+const Z={};for(const n of['V','P','O','cam','gz','ri','up','c0','kind','ET','px','eyes','yaw'])Z[n]=gl.getUniformLocation(p2,n);
+const body=f=>{const R=rng(77),d=[];f((x,y,z,s,l)=>d.push(x,y,z,R(),s,l),R);const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.STATIC_DRAW);return{b,n:d.length/6}};
+const DISC=body((put,R)=>{for(let i=0;i<8000;i++)put(1.22+Math.pow(R(),1.7)*2.2,R()*TAU,(R()-.5)*.07,.8,.75);for(let i=0;i<1800;i++)put(-1,R()*TAU,R()*2-1,.7,.6)});
+const WHALE=body((put,R)=>{const S=1.05,L=.8,at=u=>1.9*Math.pow(Math.sin(Math.PI*Math.pow(u*.94+.03,.6)),.85)+.1;
+  for(let i=0;i<8500;i++){const u=R();let a=R()*TAU;const r=at(u),low=Math.sin(a)<-.15&&u<.5;if(low)a=Math.round(a/.13)*.13;put(-6.5+u*13,Math.sin(a)*r*(Math.sin(a)<0?.8:.72)-u*.1,Math.cos(a)*r*.92,S,low?L*1.15:L*.8)}
+  for(const s of[-1,1]){
+    for(let i=0;i<1500;i++){const v=R(),w=R();put(-3+v*2.6+w*(1.25-v*.95),-.75-v*.95,s*(1.35+v*3.5),S,L)}
+    for(let i=0;i<1600;i++){const v=Math.sqrt(R()),w=R();put(6.1+v*1.5+w*(1.15-v*.95)-.35*(1-v),-.05,s*v*2.7,S,L*1.1)}
+    for(let i=0;i<90;i++){const a=R()*TAU;put(-4.7+Math.cos(a)*.1,-.12+Math.sin(a)*.1,s*1.62,S,1.5)}
+    for(let i=0;i<420;i++){const v=R();put(-6.35+v*3,-.55+Math.sin(v*3)*.22,s*(at(.01+v*.23)*.86+.03),S,1.1)}}
+  for(let i=0;i<260;i++){const v=R(),w=R()*(1-v);put(2+v*.7+w*.9,at(.68)*.7+v*.55,(R()-.5)*.08,S,L)}});
+
 gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.clearColor(.027,.023,.04,1);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
 
 // Feelings: shake, stretch, drift up or down, narrower gaze, saturation, brightness, speed, tint r g b
 const MOODS=[[0,0,0,0,1,1,1,1,1,1],[0,.05,1,-.12,1.35,1.4,1.6,1.12,1,.92],[1,.7,0,.12,.45,1,3,.82,1.04,1.1],[0,-.13,-1,.03,.3,.62,.45,.8,.92,1.15]];
 const sl=$('t'),bt=$('eyes'),la=$('la'),lb=$('lb'),mb=[...$('mood').children];
-let cur,next,job,swap,mood=0,F=MOODS[0].slice(),leg=0,held=0,lock=false,yaw=0,pit=.02,mx=0,my=0,sx=0,sy=0,t=0,ts=0,eo=1,es=still?1:0,drag=null,last=0,clock=3,raf=0,W,H;
+let cur,next,job,swap,call=null,mood=0,F=MOODS[0].slice(),leg=0,held=0,lock=false,yaw=0,pit=.02,mx=0,my=0,sx=0,sy=0,t=0,ts=0,eo=1,es=still?1:0,drag=null,last=0,clock=3,raf=0,W,H;
 const clampPit=v=>Math.max(-.7,Math.min(.9,v));
 function names(){la.style.color=cur.css;lb.style.color=next.css;sl.style.accentColor=cur.css}
 function go(v){t=Math.min(1,Math.max(0,v));sl.value=t}
@@ -246,8 +303,10 @@ function draw(now){raf=0;const dt=Math.min(.05,(now-last)/1000||0);last=now;
   if(ts<.3)unseen(cur,cam,f,still?1:dt);
   const m=ss(.3,.75,ts),rate=still?.85:(1-Math.exp(-dt*.9))*es;
   remember(cur,cam,g,rate*(1-m));remember(next,cam,g,rate*m);
-  gl.viewport(0,0,W,H);gl.clear(gl.COLOR_BUFFER_BIT);
+  const vis=visitors(dt,cam,Y),ge=1-Math.exp(-dt*.7);for(let i=0;i<cur.X.length;i++)cur.X[i]+=(cur.G[i]-cur.X[i])*ge;
+  gl.viewport(0,0,W,H);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(pr);
   gl.uniformMatrix4fv(U.V,false,V);gl.uniform4f(U.P,fx,fy,1.002,-.2);gl.uniform3fv(U.cam,cam);gl.uniform3fv(U.gz,g);
+  gl.uniform4fv(U.BH,vis.hole);gl.uniform3f(U.GZ,vis.gaze[0],vis.gaze[1],ev?ev.side:1);gl.uniform1f(U.ET,ev?ev.t:0);
   gl.uniform1f(U.T,T);gl.uniform1f(U.RT,still?0:now/1000%1000);gl.uniform1f(U.eyes,es);gl.uniform1f(U.px,H*.05);
   gl.uniform4f(U.F,F[0],F[1],F[2],F[3]);gl.uniform1f(U.sat,F[4]);gl.uniform3f(U.tint,F[7]*F[5],F[8]*F[5],F[9]*F[5]);
   for(const l of[cur,next]){const mine=l===cur,w=mine?1-m:m,a=T*.13+l.n*2.1+.9;
@@ -256,6 +315,10 @@ function draw(now){raf=0;const dt=Math.min(.05,(now-last)/1000||0);last=now;
     gl.uniform3fv(U.c0,l.c0);gl.uniform3fv(U.c1,l.c1);gl.bindTexture(gl.TEXTURE_2D,l.tex);
     if(l.dirty){gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,MW,MH,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,l.pix);l.dirty=false}
     gl.bindBuffer(gl.ARRAY_BUFFER,l.buf);gl.uniform4fv(U.X,l.X);gl.vertexAttribPointer(lp,3,gl.FLOAT,false,36,0);gl.vertexAttribPointer(lq,3,gl.FLOAT,false,36,12);gl.vertexAttribPointer(lo,3,gl.FLOAT,false,36,24);gl.drawArrays(gl.POINTS,0,l.count)}
+  if(ev&&ev.kind!=='gaze'){const h=ev.kind==='hole',b=h?DISC:WHALE;gl.useProgram(p2);
+    gl.uniformMatrix4fv(Z.V,false,V);gl.uniform4f(Z.P,fx,fy,1.002,-.2);gl.uniform4fv(Z.O,h?vis.hole:vis.whale);gl.uniform3fv(Z.cam,cam);gl.uniform3fv(Z.gz,g);gl.uniform3fv(Z.ri,r);gl.uniform3fv(Z.up,u);gl.uniform3fv(Z.c0,cur.c0);
+    gl.uniform1f(Z.kind,h?0:1);gl.uniform1f(Z.ET,ev.t);gl.uniform1f(Z.px,H*.05);gl.uniform1f(Z.eyes,es);gl.uniform1f(Z.yaw,ev.Y+(ev.side>0?Math.PI:0));
+    gl.bindBuffer(gl.ARRAY_BUFFER,b.b);gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);gl.drawArrays(gl.POINTS,0,b.n)}
   prepare();
   if(!still)ask()}
 const ask=()=>{if(!raf)raf=requestAnimationFrame(draw)};
@@ -270,6 +333,7 @@ cv.onpointerup=cv.onpointercancel=()=>drag=null;
 addEventListener('wheel',e=>{e.preventDefault();if(e.ctrlKey)return;const u=e.deltaMode?16:1;yaw+=e.deltaX*u*.0022;pit=clampPit(pit-e.deltaY*u*.0018);ask()},{passive:false});
 const DIR={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1};
 addEventListener('keydown',e=>{const k=DIR[e.key];if(!k||e.metaKey||e.ctrlKey||e.altKey)return;e.preventDefault();mx=my=0;if(still)go(t+k*.04);else{if(!e.repeat)go(t+k*.015);held=k}ask()});
+addEventListener('keydown',e=>{const k={1:'hole',2:'gaze',3:'whale'}[e.key];if(k&&!still&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){call=k;ask()}});
 addEventListener('keyup',e=>{if(DIR[e.key]===held)held=0});
 addEventListener('blur',()=>held=0);
 sl.oninput=()=>{if(lock){sl.value=0;return}t=+sl.value;mx=my=0;ask()};
